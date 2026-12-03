@@ -58,7 +58,8 @@ def get_numeric_summary(df, columns=None, quantiles=(0.01, 0.5, 0.99)):
 
     """
     numeric = df.select_dtypes(include="number") if columns is None else df[columns]
-    return numeric.describe(percentiles=list(quantiles)).T
+    summary = numeric.describe(percentiles=list(quantiles)).T.round(2)
+    return summary.round(2)
 
 
 # ---------------------------------------------------------------------------
