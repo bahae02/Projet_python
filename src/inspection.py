@@ -67,50 +67,37 @@ def get_numeric_summary(df, columns=None, quantiles=(0.01, 0.5, 0.99)):
 # ---------------------------------------------------------------------------
 
 def get_missing_summary(df):
-    """Nombre et pourcentage de valeurs manquantes par colonne.
+    n_missing = df.isna().sum()
 
-    Returns
-    -------
-    DataFrame : colonnes `n_missing` et `pct_missing`, triée du plus au moins manquant.
-    """
-    raise NotImplementedError
+    summary = pd.DataFrame({
+        "n_missing": n_missing,
+    })
+    return summary.sort_values("n_missing", ascending=False)
 
 
 def get_duplicate_summary(df, subset=None):
-    """Compte les lignes identiques à une ligne précédente.
-
-    Parameters
-    ----------
-    subset : list[str] ou None. Si donné, compte les doublons sur ces colonnes seulement.
-
-    Returns
-    -------
-    int
-    """
-    raise NotImplementedError
+    n_duplicates = df.duplicated(subset=subset).sum()
+    summary = pd.DataFrame({
+        "n_duplicates": [n_duplicates],
+    })
+    return summary
 
 
 def check_key_uniqueness(df, key):
-    """Dit si la colonne `key` (ex. "id") est unique.
+    """Vérifie que la clé est unique et non manquante.
 
     Returns
     -------
-    dict : {"is_unique": bool, "n_repeated": int}
+    dict : nombre de valeurs manquantes, nombre de doublons.
     """
-    raise NotImplementedError
+    n_missing = df[key].isna().sum()
+    n_duplicates = df.duplicated(subset=[key]).sum()
+    return {"n_missing": n_missing, "n_duplicates": n_duplicates}
 
 
-def list_duplicate_rows(df, subset=None, n=20):
-    """Renvoie les lignes dupliquées elles-mêmes, pour les regarder avant de décider.
-
-    Important pour `reviews` : deux avis le même jour sur le même logement
-    peuvent être légitimes (le fichier n'a que listing_id et date).
-
-    Returns
-    -------
-    DataFrame : au plus `n` lignes.
-    """
-    raise NotImplementedError
+def list_duplicate_rows(df, subset=None):
+    duplicates = df[df.duplicated(subset=subset, keep=False)]
+    return duplicates.sort_values(by=subset).head(20)
 
 
 # ---------------------------------------------------------------------------
@@ -118,82 +105,62 @@ def list_duplicate_rows(df, subset=None, n=20):
 # ---------------------------------------------------------------------------
 
 def find_impossible_values(df, rules):
-    """Compte, par colonne, les valeurs qui violent une règle.
+    violations = {}
+    for column, (minimum, maximum) in rules.items():
+        too_low = pd.Series(False, index=df.index)
+        too_high = pd.Series(False, index=df.index)
 
-    Parameters
-    ----------
-    rules : dict[str, tuple]  ex. {"price": (0, None), "availability_365": (0, 365)}
-            Chaque tuple est (minimum autorisé, maximum autorisé), None = pas de borne.
+        if minimum is not None:
+            too_low = df[column] < minimum
+        if maximum is not None:
+            too_high = df[column] > maximum
 
-    Returns
-    -------
-    dict[str, int] : nombre de violations par colonne.
-    """
-    raise NotImplementedError
+        violations[column] = int((too_low | too_high).sum())
+    return violations
 
-
-def find_outliers(df, column, quantile=0.99, n=20):
-    """Liste les lignes dont `column` dépasse le quantile donné.
-
-    Returns
-    -------
-    DataFrame : au plus `n` lignes, triées de la plus extrême à la moins extrême.
-    """
-    raise NotImplementedError
 
 
 def check_placeholder_values(df, columns, placeholders=(0, 999, -1)):
-    """Détecte les valeurs « bouche-trou » (0, 999...) dans les colonnes données.
+    rows = []
+    for col in columns:
+        for value in placeholders:
+            count = int((df[col] == value).sum())
+            if count > 0:
+                rows.append({"column": col, "suspect_value": value, "n_rows": count})
+    return pd.DataFrame(rows, columns=["column", "suspect_value", "n_rows"])
 
-    Returns
-    -------
-    DataFrame : colonne, valeur suspecte, nombre de lignes.
-    """
-    raise NotImplementedError
 def get_categorical_summary(df, column):
-    """Nombre de lignes par valeur d'une colonne catégorielle.
-
-    Returns
-    -------
-    Series : `value_counts()` incluant les NaN ; sa longueur donne le nombre d'orthographes.
-    """
-    raise NotImplementedError
+    return df[column].value_counts(dropna=False)
 
 
 def check_text_issues(df, columns):
-    """Compte, par colonne texte, les valeurs avec espaces autour ou casse mélangée.
-
-    Returns
-    -------
-    DataFrame : une ligne par colonne, colonnes `with_spaces` et `mixed_case`.
-    """
-    raise NotImplementedError
+    rows = {}
+    for col in columns:
+        s = df[col].dropna().astype(str)
+        stripped = s.str.strip()
+        with_spaces = int((s != stripped).sum())
+        n_spellings = stripped.groupby(stripped.str.lower()).transform("nunique")
+        mixed_case = int((n_spellings > 1).sum())
+        rows[col] = {"with_spaces": with_spaces, "mixed_case": mixed_case}
+    return pd.DataFrame(rows).T
 # ---------------------------------------------------------------------------
 # 5. Dates
 # ---------------------------------------------------------------------------
 
-def check_date_columns(df, columns, date_format="%Y-%m-%d"):
-    """Pour chaque colonne date : nombre de valeurs illisibles, date min, date max.
+def check_date_columns(df, columns):
+    formats = ["%Y-%m-%d", "%d/%m/%Y", "%m/%d/%Y",
+               "%d-%m-%Y", "%Y/%m/%d", "%d.%m.%Y"]
 
-    Returns
-    -------
-    DataFrame : une ligne par colonne.
-    """
-    raise NotImplementedError
+    results = {}
 
+    for col in columns:
+        counts = {}
+        for fmt in formats:
+            parsed = pd.to_datetime(df[col], format=fmt, errors="coerce")
+            count = parsed.notna().sum()
+            if count:
+                counts[fmt] = int(count)
 
-def check_date_logic(reviews, listings=None, reference_date=None):
-    """Vérifie que les dates d'avis ne sont pas dans le futur.
+        results[col] = counts
 
-    Parameters
-    ----------
-    reference_date : date de collecte des données (ex. la dernière date d'avis).
-
-    Returns
-    -------
-    dict : nombre d'avis après `reference_date`, date min, date max.
-    """
-    raise NotImplementedError
-
-
-# ---------------------------------------------------------------------------
+    return pd.DataFrame(results).fillna(0).astype(int).T
