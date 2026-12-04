@@ -197,3 +197,174 @@ def check_date_logic(reviews, listings=None, reference_date=None):
 
 
 # ---------------------------------------------------------------------------
+8//
+
+
+# ============================================================
+# 1. GENERAL DATASET INSPECTION
+# ============================================================
+
+def dataset_overview(df):
+    """Return dataset dimensions and overall data quality counts."""
+
+    return pd.Series({
+        'rows': df.shape[0],
+        'columns': df.shape[1],
+        'duplicate_rows': df.duplicated().sum(),
+        'missing_cells': df.isna().sum().sum(),
+        'rows_with_missing_values': df.isna().any(axis=1).sum(),
+    })
+
+
+def inspect_dataset(df):
+    """Return column types, missing counts and distinct counts."""
+
+    return pd.DataFrame({
+        'data_type': df.dtypes.astype(str),
+        'missing_count': df.isna().sum(),
+        'missing_pct': (df.isna().mean() * 100).round(2),
+        'unique_values': df.nunique(),
+    })
+
+
+# ============================================================
+# 2. DUPLICATES AND MISSING VALUES
+# ============================================================
+
+def show_duplicates(df, subset=None):
+    """Return all rows involved in duplication."""
+
+    return df.loc[df.duplicated(subset=subset, keep=False)]
+
+
+def show_missing_values(df):
+    """Return columns with missing values, ranked by count."""
+
+    report = inspect_dataset(df)[
+        ['missing_count', 'missing_pct']
+    ]
+
+    return report.loc[
+        report['missing_count'] > 0
+    ].sort_values('missing_count', ascending=False)
+
+
+def show_missing_rows(df):
+    """Return rows containing at least one missing value."""
+
+    return df.loc[df.isna().any(axis=1)]
+
+
+# ============================================================
+# 3. DESCRIPTIVE AND TEMPORAL STATISTICS
+# ============================================================
+
+def numeric_summary(df):
+    """Summarize numeric variables, excluding identifiers."""
+
+    numeric = df.select_dtypes(include='number')
+
+    identifiers = [
+        c for c in numeric
+        if c == 'id' or c.endswith('_id')
+    ]
+
+    numeric = numeric.drop(columns=identifiers)
+
+    return numeric.describe().T if not numeric.empty else pd.DataFrame()
+
+
+def category_distribution(df, column):
+    """Return category counts and percentages."""
+
+    counts = df[column].value_counts(dropna=False)
+
+    return pd.DataFrame({
+        'count': counts,
+        'percentage': (counts / len(df) * 100).round(2),
+    })
+
+
+def date_summary(df, column):
+    """Inspect date ranges, missing dates and invalid dates."""
+
+    dates = pd.to_datetime(df[column], errors='coerce')
+
+    return pd.Series({
+        'first_date': dates.min(),
+        'last_date': dates.max(),
+        'missing_dates': df[column].isna().sum(),
+        'invalid_dates': (
+            df[column].notna() & dates.isna()
+        ).sum(),
+    })
+
+
+# ============================================================
+# 4. AIRBNB-SPECIFIC QUALITY CHECKS
+# ============================================================
+
+def check_listings(listings):
+    """Count suspicious listing values without correcting them."""
+
+    return pd.Series({
+        'missing_listing_ids':
+            listings['id'].isna().sum(),
+
+        'duplicate_listing_ids':
+            listings['id'].duplicated().sum(),
+
+        'nonpositive_prices':
+            listings['price'].le(0).sum(),
+
+        'nonpositive_minimum_nights':
+            listings['minimum_nights'].le(0).sum(),
+
+        'invalid_availability': (
+            ~listings['availability_365'].between(0, 365)
+            & listings['availability_365'].notna()
+        ).sum(),
+
+        'negative_review_counts':
+            listings['number_of_reviews'].lt(0).sum(),
+
+        'recent_reviews_exceed_total':
+            listings['number_of_reviews_ltm'].gt(
+                listings['number_of_reviews']
+            ).sum(),
+    })
+
+
+def check_relationships(listings, reviews, neighbourhoods):
+    """Check key uniqueness and matching before merging datasets."""
+
+    keys = ['neighbourhood_group', 'neighbourhood']
+
+    listing_keys = pd.MultiIndex.from_frame(listings[keys])
+    reference_keys = pd.MultiIndex.from_frame(neighbourhoods[keys])
+
+    return pd.Series({
+        'duplicate_listing_ids':
+            listings['id'].duplicated().sum(),
+
+        'duplicate_neighbourhood_keys':
+            neighbourhoods.duplicated(keys).sum(),
+
+        'review_rows_without_listing': (
+            ~reviews['listing_id'].isin(listings['id'])
+        ).sum(),
+
+        'listings_without_review_rows': (
+            ~listings['id'].isin(reviews['listing_id'])
+        ).sum(),
+
+        'listings_without_neighbourhood_match': (
+            ~listing_keys.isin(reference_keys)
+        ).sum(),
+
+        'neighbourhoods_without_listings': (
+            ~reference_keys.isin(listing_keys)
+        ).sum(),
+    })
+
+///
