@@ -18,4 +18,4 @@ In this project we will answer these questions :
 
 &#x09;-Is there a relationship between listing prices and recent review activity?
 
-hahahaha
+
